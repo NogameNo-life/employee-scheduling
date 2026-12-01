@@ -5,16 +5,15 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Predicate;
 
 import org.springframework.stereotype.Service;
 
 import org.acme.employeescheduling.domain.Absence;
-import org.acme.employeescheduling.domain.AbsenceType;
 import org.acme.employeescheduling.domain.Crew;
 import org.acme.employeescheduling.domain.CrewChange;
 import org.acme.employeescheduling.domain.CrewSchedule;
@@ -25,8 +24,8 @@ import org.acme.employeescheduling.domain.ShiftType;
 
 /**
  * Manual changes to one schedule version: the crew schedule (which crew works on which line and shift),
- * the default composition of a crew (its employees, also from a date on), absences of employees (vacation, sick
- * leave, dismissal), and the people of one crew shift (absent employees and substitutes, see {@link CrewShift}).
+ * the default composition of a crew (its employees, also from a date on), and the people of one crew shift (absent
+ * employees and substitutes, see {@link CrewShift}). Absences (vacation, sick leave) only come from the timesheet.
  * The changes stay in the version (in memory); nothing is written to the DB.
  *
  * <p>
@@ -234,42 +233,10 @@ public class CrewScheduleEditor {
         }
     }
 
-    /**
-     * The employee works no shift that starts from {@code from} to {@code to} (both included). A dismissal has
-     * no end ({@code to} is ignored). Absences of one employee cannot overlap.
-     */
-    public Absence addAbsence(CrewSchedule schedule, int employeeId, AbsenceRequest request) {
-        Employee employee = findEmployee(schedule, employeeId);
-        if (request == null || request.type() == null || request.from() == null) {
-            throw new IllegalArgumentException("type and from are required.");
-        }
-        LocalDate to = request.type() == AbsenceType.DISMISSAL ? null : request.to();
-        if (request.type() != AbsenceType.DISMISSAL && to == null) {
-            throw new IllegalArgumentException("to is required (only a dismissal has no end).");
-        }
-        if (to != null && to.isBefore(request.from())) {
-            throw new IllegalArgumentException("from " + request.from() + " is after to " + to + ".");
-        }
-        if (request.from().isAfter(schedule.getMonth().atEndOfMonth())
-                || (to != null && to.isBefore(schedule.getMonth().atDay(1)))) {
-            throw new IllegalArgumentException("The absence is not in " + schedule.getMonth() + ".");
-        }
-        Absence absence = new Absence(UUID.randomUUID().toString(), request.type(), request.from(), to);
-        employee.getAbsences().stream().filter(absence::overlaps).findFirst().ifPresent(other -> {
-            throw new IllegalStateException(employee.getFullName() + " already has an absence (" + other.type()
-                    + ") from " + other.from() + (other.to() == null ? "" : " to " + other.to()) + ".");
-        });
-        employee.getAbsences().add(absence);
-        employee.getAbsences().sort((a, b) -> a.from().compareTo(b.from()));
-        return absence;
-    }
-
-    public void removeAbsence(CrewSchedule schedule, int employeeId, String absenceId) {
-        Employee employee = findEmployee(schedule, employeeId);
-        if (!employee.getAbsences().removeIf(absence -> absence.id().equals(absenceId))) {
-            throw new NoSuchElementException("Absence " + absenceId + " of " + employee.getFullName()
-                    + " was not found in this schedule version.");
-        }
+    /** Replaces the absences of every employee (personnel number -> absences of the timesheet). */
+    public void replaceAbsences(CrewSchedule schedule, Map<Integer, List<Absence>> absencesByEmployee) {
+        schedule.getEmployees().forEach(employee -> employee.setAbsences(
+                new ArrayList<>(absencesByEmployee.getOrDefault(employee.getId(), List.of()))));
     }
 
     /**
@@ -436,9 +403,5 @@ public class CrewScheduleEditor {
      * @param dayCrewIds DAY crews of the 4 days; at most one null
      */
     public record SampleRequest(LocalDate from, List<Integer> dayCrewIds) {
-    }
-
-    /** {@code to} is ignored for a dismissal. */
-    public record AbsenceRequest(AbsenceType type, LocalDate from, LocalDate to) {
     }
 }

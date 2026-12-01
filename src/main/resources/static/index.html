@@ -59,6 +59,10 @@
     <button type="button" class="btn btn-outline-dark" id="exportButton">
       <span class="fas fa-file-excel me-1"></span>Экспорт
     </button>
+    <button type="button" class="btn btn-outline-dark" id="reloadAbsencesButton"
+            title="Прочитать отпуска, больничные и другие отсутствия из табеля заново">
+      <span class="fas fa-sync-alt me-1"></span>Обновить из табеля
+    </button>
     <a href="/instruction.html" target="_blank" rel="noopener" class="btn btn-outline-dark" id="instructionButton">
       <span class="fas fa-question-circle me-1"></span>Инструкция
     </a>
@@ -70,6 +74,8 @@
 
   <div class="workspace">
     <section class="panel grid-panel" aria-label="График">
+      <!-- The last reading of the timesheet failed -->
+      <div class="absence-banner" id="absenceBanner" role="status" hidden></div>
       <!-- Scrolling the days: a week back / forward, today as the first visible day -->
       <div class="grid-nav" role="toolbar" aria-label="Листать дни">
         <button type="button" class="btn btn-sm btn-outline-dark" id="weekBackButton" title="На 7 дней назад">

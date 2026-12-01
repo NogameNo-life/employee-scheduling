@@ -15,7 +15,6 @@ import org.acme.employeescheduling.domain.Employee;
 import org.acme.employeescheduling.domain.Line;
 import org.acme.employeescheduling.domain.ShiftTime;
 import org.acme.employeescheduling.domain.ShiftType;
-import org.acme.employeescheduling.service.CrewScheduleEditor.AbsenceRequest;
 import org.acme.employeescheduling.service.CrewScheduleEditor.CrewShiftRequest;
 import org.acme.employeescheduling.service.ScheduleValidator.ScheduleWarning;
 import org.acme.employeescheduling.service.ScheduleValidator.WarningType;
@@ -119,7 +118,7 @@ class ScheduleValidatorTest {
         add(schedule, DATE, ShiftType.DAY, "L1", 1);
         CrewShift night = add(schedule, DATE, ShiftType.NIGHT, "L2", 2);
         editor.addEmployeeToShift(schedule, night.getId(), 100);
-        editor.addAbsence(schedule, 100, new AbsenceRequest(AbsenceType.SICK_LEAVE, DATE, DATE));
+        TestAbsences.add(schedule, 100, AbsenceType.SICK_LEAVE, DATE, DATE);
 
         assertThat(validator.validate(schedule)).isEmpty();
     }

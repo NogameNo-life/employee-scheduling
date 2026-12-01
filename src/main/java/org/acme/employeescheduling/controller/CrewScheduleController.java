@@ -10,6 +10,7 @@ import java.time.format.DateTimeParseException;
 import java.util.List;
 
 import org.acme.employeescheduling.config.SessionHeader;
+import org.acme.employeescheduling.domain.AbsenceLoad;
 import org.acme.employeescheduling.domain.CrewSchedule;
 import org.acme.employeescheduling.domain.Line;
 import org.acme.employeescheduling.domain.ShiftTime;
@@ -24,7 +25,6 @@ import org.acme.employeescheduling.service.CrewRotationGenerator.GeneratePreview
 import org.acme.employeescheduling.service.CrewRotationGenerator.GenerateRequest;
 import org.acme.employeescheduling.service.CrewRotationGenerator.GenerateResult;
 import org.acme.employeescheduling.service.CrewScheduleEditor;
-import org.acme.employeescheduling.service.CrewScheduleEditor.AbsenceRequest;
 import org.acme.employeescheduling.service.CrewScheduleEditor.ClearResult;
 import org.acme.employeescheduling.service.CrewScheduleEditor.CrewShiftRequest;
 import org.acme.employeescheduling.service.CrewScheduleEditor.SampleRequest;
@@ -327,21 +327,14 @@ public class CrewScheduleController {
         return rosterService.toCrewDetails(version.schedule());
     }
 
-    /** Vacation, sick leave, dismissal (no end) or other absence: the employee works no shift in that period. */
-    @PostMapping("/employees/{employeeId}/absences")
-    public RotationResponse addAbsence(
-            @RequestHeader(name = SessionHeader.HEADER, defaultValue = SessionHeader.DEFAULT_SESSION_ID) String sessionId,
-            @PathVariable int employeeId, @RequestBody AbsenceRequest request) {
-        return toResponse(sessionId, sessionService.edit(sessionId,
-                schedule -> editor.addAbsence(schedule, employeeId, request)));
-    }
-
-    @DeleteMapping("/employees/{employeeId}/absences/{absenceId}")
-    public RotationResponse removeAbsence(
-            @RequestHeader(name = SessionHeader.HEADER, defaultValue = SessionHeader.DEFAULT_SESSION_ID) String sessionId,
-            @PathVariable int employeeId, @PathVariable String absenceId) {
-        return toResponse(sessionId, sessionService.edit(sessionId,
-                schedule -> editor.removeAbsence(schedule, employeeId, absenceId)));
+    /**
+     * Reads the timesheet again for the version's month and replaces the absences; crew shifts and all other changes
+     * stay. If the timesheet cannot be read, the absences stay and {@code absences.warning} says why (still 200).
+     */
+    @PostMapping("/absences/reload")
+    public RotationResponse reloadAbsences(
+            @RequestHeader(name = SessionHeader.HEADER, defaultValue = SessionHeader.DEFAULT_SESSION_ID) String sessionId) {
+        return toResponse(sessionId, sessionService.reloadAbsences(sessionId));
     }
 
     private RotationResponse toResponse(String sessionId, ScheduleVersion version) {
@@ -358,18 +351,20 @@ public class CrewScheduleController {
         synchronized (version.schedule()) {
             Rotation rotation = rosterService.toRotation(version.schedule());
             return new RotationResponse(sessionId, version.id(), rotation.month(), version.schedule().getShifts(),
-                    rotation.lines(), validator.validate(version.schedule()), generation, cleared);
+                    rotation.lines(), validator.validate(version.schedule()),
+                    version.schedule().getAbsenceLoad(), generation, cleared);
         }
     }
 
     /**
      * @param shifts     times of the shift types (PLR_SM), e.g. for snapping a dragged crew shift
      * @param warnings   rest rule warnings, calculated for every response (nothing is blocked)
+     * @param absences   how the absences were loaded from the timesheet, with the warning of the last reading
      * @param generation only after generating: what the generator did
      * @param cleared    only after clearing: removed and kept pinned crew shifts
      */
     public record RotationResponse(String sessionId, String versionId, YearMonth month, List<ShiftTime> shifts,
-            List<LineSchedule> lines, List<ScheduleWarning> warnings,
+            List<LineSchedule> lines, List<ScheduleWarning> warnings, AbsenceLoad absences,
             @JsonInclude(JsonInclude.Include.NON_NULL) GenerateResult generation,
             @JsonInclude(JsonInclude.Include.NON_NULL) ClearResult cleared) {
     }

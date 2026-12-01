@@ -42,7 +42,7 @@ public class Employee {
     /** Moves to another crew during the month, sorted by date (see {@link #getCrewOn}). */
     private List<CrewChange> crewChanges = new ArrayList<>();
 
-    /** Vacation, sick leave, dismissal: entered by the user, they do not overlap. */
+    /** Vacation, sick leave, ...: from the timesheet (BD_RGR), sorted by date, they do not overlap. */
     private List<Absence> absences = new ArrayList<>();
 
     public Employee(Integer id, String fullName, Crew crew) {

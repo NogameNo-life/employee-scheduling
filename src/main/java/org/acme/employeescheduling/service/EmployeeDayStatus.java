@@ -14,7 +14,7 @@ import org.acme.employeescheduling.domain.Employee;
 import org.acme.employeescheduling.domain.ShiftType;
 
 /**
- * What an employee does on a date of one schedule version: works (Д / Н), is absent (Б, ОТ, У, ПР), otherwise
+ * What an employee does on a date of one schedule version: works (Д / Н), is absent (Б, ОТ, У, or the timesheet code), otherwise
  * О (sleep day after a night shift) or В (day off). Pure: built once from a {@link CrewSchedule} (one pass over the
  * crew shifts), then read per employee and date. The schedule must not change while it is used.
  *
@@ -34,6 +34,7 @@ public final class EmployeeDayStatus {
         SICK_LEAVE("Б"),
         VACATION("ОТ"),
         DISMISSAL("У"),
+        /** Shown with the code of the timesheet, see {@link DayStatus#letter()}. */
         OTHER_ABSENCE("ПР");
 
         private final String letter;
@@ -44,6 +45,15 @@ public final class EmployeeDayStatus {
 
         public String getLetter() {
             return letter;
+        }
+
+        public static Code of(Absence absence) {
+            return switch (absence.type()) {
+                case SICK_LEAVE -> SICK_LEAVE;
+                case VACATION -> VACATION;
+                case DISMISSAL -> DISMISSAL;
+                case OTHER -> OTHER_ABSENCE;
+            };
         }
     }
 
@@ -56,6 +66,11 @@ public final class EmployeeDayStatus {
      */
     public record DayStatus(Code code, List<CrewShift> worked, List<CrewShift> substitute, List<CrewShift> takenOff,
             Absence absence) {
+
+        /** The letter of the day in the UI and the export; for another absence the code of the timesheet. */
+        public String letter() {
+            return absence == null ? code.getLetter() : absence.letter();
+        }
 
         /** Hours of the worked crew shifts, from their real times. */
         public double hours() {
@@ -104,13 +119,7 @@ public final class EmployeeDayStatus {
         }
         Absence absence = employee.getAbsenceOn(date).orElse(null);
         if (absence != null) {
-            Code code = switch (absence.type()) {
-                case SICK_LEAVE -> Code.SICK_LEAVE;
-                case VACATION -> Code.VACATION;
-                case DISMISSAL -> Code.DISMISSAL;
-                default -> Code.OTHER_ABSENCE;
-            };
-            return new DayStatus(code, List.of(), List.of(), List.copyOf(off), absence);
+            return new DayStatus(Code.of(absence), List.of(), List.of(), List.copyOf(off), absence);
         }
         boolean afterNight = worked.getOrDefault(new Key(employee, date.minusDays(1)), List.of()).stream()
                 .anyMatch(shift -> shift.getType() == ShiftType.NIGHT);

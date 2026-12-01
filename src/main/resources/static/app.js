@@ -14,6 +14,8 @@ const ABSENCES = {
   DISMISSAL: {code: "У", name: "Увольнение", css: "code-dismissal"},
   OTHER: {code: "ПР", name: "Другое отсутствие", css: "code-other"}
 };
+// How the absences were loaded from the timesheet (RotationResponse.absences); the warning is shown over the grid
+let lastAbsences = null;
 // Corner markers of a "По сотрудникам" cell (also in the legend)
 const OFF_MARKER = `<span class="off-marker fas fa-user-minus" aria-hidden="true"></span>`;
 const WARN_MARKER = `<span class="warn-marker"></span>`;
@@ -124,6 +126,7 @@ $(document).ready(function () {
   $("#shiftEmployeeModalSave").click(saveShiftEmployee);
   $("#shiftEmployeeModalSelect").on("change", updateShiftEmployeeButton);
   $("#drawerClose").click(closeDrawer);
+  $("#reloadAbsencesButton").click(reloadAbsences);
   $(window).on("resize", () => {
     fitGridHeight();
     updateDayScrolling();
@@ -188,6 +191,7 @@ function refreshSchedule() {
       // No version yet (e.g. the crews could not be loaded at startup)
       lastSchedule = null;
       lastWarnings = [];
+      lastAbsences = null;
       renderAll();
     }
     showError("Не удалось загрузить график.", xhr);
@@ -198,6 +202,7 @@ function refreshSchedule() {
 // The whole version (people of every shift, employees) is loaded after it.
 function onRosterChanged(roster) {
   lastWarnings = roster.warnings || [];
+  lastAbsences = roster.absences;
   setShiftTimes(roster.shifts);
   $("#version").text(`Сессия: ${roster.sessionId}, версия: ${roster.versionId}`);
   showGeneration(roster.generation);
@@ -307,6 +312,7 @@ function renderAll() {
   buildIndex();
   renderHeader();
   renderLegend();
+  renderAbsenceBanner();
   fitGridHeight();
   renderGrid();
   renderStats();
@@ -342,7 +348,8 @@ function renderLegend() {
     legendItem("Н", "code-night", shiftLabel("NIGHT")),
     legendItem("О", "code-sleep", "Отсыпной"),
     legendItem("В", "code-off", "Выходной"),
-    ...Object.values(ABSENCES).map(absence => legendItem(absence.code, absence.css, absence.name)),
+    ...[ABSENCES.SICK_LEAVE, ABSENCES.VACATION].map(absence => legendItem(absence.code, absence.css, absence.name)),
+    otherAbsencesLegend(),
     legendItem("Д", "code-day not-working", "Снят со смены", OFF_MARKER),
     legendItem("Д", "code-day substitute", "Замена"),
     legendItem("Д", "code-day", "Нарушение отдыха", WARN_MARKER)
@@ -352,6 +359,42 @@ function renderLegend() {
     : "ФИО — карточка сотрудника, клетка — изменить смену в этот день.";
   $("#legend").html(items.join("")
     + `<span class="legend-hint" title="${escapeHtml(hint)}">${escapeHtml(hint)}</span>`);
+}
+
+// The timesheet codes of the other absences that occur in the version ("А", "ож", ...), in one item
+function otherAbsencesLegend() {
+  const others = lastSchedule == null ? [] : lastSchedule.employees.flatMap(employee => employee.absences)
+    .filter(absence => absence.type !== "SICK_LEAVE" && absence.type !== "VACATION");
+  const codes = [...new Set(others.map(absenceCode))].sort((a, b) => a.localeCompare(b, "ru"));
+  return codes.length === 0 ? "" : `<span class="legend-item">`
+    + codes.map(code => `<span class="code ${ABSENCES.OTHER.css}">${escapeHtml(code)}</span>`).join("")
+    + `${ABSENCES.OTHER.name}</span>`;
+}
+
+function renderAbsenceBanner() {
+  const warning = lastAbsences == null ? null : lastAbsences.warning;
+  const text = warning == null ? "" : `${warning}. ` + (lastAbsences.loadedAt == null
+    ? "Отсутствия сотрудников неизвестны."
+    : `Показаны отсутствия из табеля на ${formatDateTime(lastAbsences.loadedAt)}.`);
+  $("#absenceBanner").text(text).prop("hidden", warning == null);
+}
+
+// Reads the timesheet again: the absences are replaced, the crew shifts and other changes stay
+function reloadAbsences() {
+  const button = $("#reloadAbsencesButton").prop("disabled", true);
+  button.find(".fas").addClass("fa-spin");
+  send("POST", "/crew-schedules/absences/reload").done(roster => {
+    const loaded = roster.absences;
+    if (loaded.warning == null) {
+      showInfo("Табель", `Отсутствия обновлены: ${loaded.employees} `
+        + `${plural(loaded.employees, "сотрудник", "сотрудника", "сотрудников")}, ${loaded.absences} `
+        + `${plural(loaded.absences, "период", "периода", "периодов")} (табель на ${formatDateTime(loaded.loadedAt)})`);
+    } else {
+      showSimpleError(`Отсутствия не обновлены. ${loaded.warning}.`);
+    }
+    onRosterChanged(roster);
+  }).fail(xhr => showError("Не удалось обновить отсутствия из табеля.", xhr))
+    .always(() => button.prop("disabled", false).find(".fas").removeClass("fa-spin"));
 }
 
 function legendItem(code, css, text, marker = "") {
@@ -707,7 +750,7 @@ function employeeRowHtml(employee, today) {
 }
 
 // TODO: the same rule is on the server (EmployeeDayStatus, used by the Excel export); use one source later.
-// What an employee does on a date: works (Д / Н, dashed = substitute), is absent (Б, ОТ, У, ПР), was taken off a
+// What an employee does on a date: works (Д / Н, dashed = substitute), is absent (Б, ОТ, timesheet code), was taken off a
 // shift of the crew (crossed out), otherwise О (after a night shift) or В
 function employeeCell(employee, date) {
   const day = index.daysByEmployee.get(employee.id)?.get(date) || {worked: [], off: []};
@@ -725,7 +768,7 @@ function employeeCell(employee, date) {
   const absence = absenceOn(employee, date);
   if (absence != null) {
     const type = ABSENCES[absence.type] || ABSENCES.OTHER;
-    return {shifts: [], code: type.code, css: type.css, title: describeAbsence(absence)};
+    return {shifts: [], code: absenceCode(absence), css: type.css, title: describeAbsence(absence)};
   }
   if (day.off.length > 0) {
     const shift = day.off[0];
@@ -946,7 +989,7 @@ function shiftPeopleSection(shift) {
     let statusText;
     if (status(id) === 3) {
       const absence = absenceOn(employee, shift.date);
-      statusText = absence == null ? "отсутствует" : (ABSENCES[absence.type] || ABSENCES.OTHER).name.toLowerCase();
+      statusText = absence == null ? "отсутствует" : absenceName(absence).replace(/^./, letter => letter.toLowerCase());
       actions.append($(`<button type="button" class="btn btn-sm btn-outline-secondary"/>`).text("Отсутствия")
         .click(() => openDrawer("employee", id)));
     } else if (inactive) {
@@ -1098,37 +1141,12 @@ function renderEmployeeDrawer(employee) {
   const absenceList = $(`<ul class="plain-list mb-2"/>`).append(employee.absences.length === 0
     ? $(`<li class="text-muted"/>`).text("Отсутствий нет.")
     : employee.absences.map(absence => $(`<li/>`)
-      .append($(`<span/>`).text(describeAbsence(absence)))
-      .append($(`<button type="button" class="btn btn-sm btn-outline-danger py-0"/>`).text("Удалить")
-        .click(() => send("DELETE", `/crew-schedules/employees/${employee.id}/absences/${encodeURIComponent(absence.id)}`)
-          .done(onRosterChanged)
-          .fail(xhr => showError("Не удалось удалить отсутствие.", xhr))))));
-  const typeSelect = $(`<select class="form-select form-select-sm" aria-label="Тип отсутствия"/>`)
-    .append(Object.entries(ABSENCES).map(([type, absence]) => $(`<option/>`).val(type).text(absence.name)));
-  const from = $(`<input type="date" class="form-control form-control-sm" aria-label="С"/>`).attr("max", monthEnd);
-  const to = $(`<input type="date" class="form-control form-control-sm" aria-label="По"/>`).attr("min", first);
-  typeSelect.on("change", () => to.prop("disabled", typeSelect.val() === "DISMISSAL"));
+      .append($(`<span/>`).text(`Из табеля: ${absencePeriod(absence)}`))));
   body.append($(`<div class="drawer-section"/>`).append($(`<h6/>`).text("Отсутствия"))
     .append(absenceList)
-    .append($(`<div class="row g-2 align-items-end"/>`)
-      .append($(`<div class="col-12"/>`).append(typeSelect))
-      .append($(`<div class="col"/>`).append($(`<label class="form-label small mb-0"/>`).text("с")).append(from))
-      .append($(`<div class="col"/>`).append($(`<label class="form-label small mb-0"/>`).text("по (включительно)")).append(to))
-      .append($(`<div class="col-auto"/>`).append($(`<button type="button" class="btn btn-sm btn-dark"/>`)
-        .text("Добавить")
-        .click(() => addAbsence(employee, typeSelect.val(), from.val(), to.val()))))));
+    .append($(`<p class="text-muted small mb-0"/>`).text("Отсутствия берутся из табеля. Чтобы изменить, исправьте табель и"
+      + " нажмите «Обновить из табеля».")));
   return true;
-}
-
-function addAbsence(employee, type, from, to) {
-  const dismissal = type === "DISMISSAL";
-  if (!from || (!dismissal && !to)) {
-    showSimpleError(dismissal ? "Укажите первый день без работы." : "Укажите первый и последний день.");
-    return;
-  }
-  send("POST", `/crew-schedules/employees/${employee.id}/absences`, {type: type, from: from, to: dismissal ? null : to})
-    .done(onRosterChanged)
-    .fail(xhr => showError("Не удалось добавить отсутствие.", xhr));
 }
 
 function statBox(label, value, hint, alert = false) {
@@ -1848,8 +1866,29 @@ function absenceOn(employee, date) {
   return employee.absences.find(absence => absence.from <= date && (absence.to == null || date <= absence.to));
 }
 
-function describeAbsence(absence) {
+// The code in a cell, like Absence.letter() on the server: ОТ for a vacation ("О" is the sleep day), the timesheet
+// code for another absence
+function absenceCode(absence) {
+  const type = ABSENCES[absence.type] || ABSENCES.OTHER;
+  return type === ABSENCES.OTHER ? (absence.code || "").trim() || type.code : type.code;
+}
+
+// "Больничный", "Другое отсутствие (А)"
+function absenceName(absence) {
+  const type = ABSENCES[absence.type] || ABSENCES.OTHER;
+  return type === ABSENCES.OTHER ? `${type.name} (${absenceCode(absence)})` : type.name;
+}
+
+// "Больничный 03.12 – 06.12 (Б)", with the code of the timesheet
+function absencePeriod(absence) {
   const name = (ABSENCES[absence.type] || ABSENCES.OTHER).name;
+  const period = absence.to == null ? `с ${shortDate(absence.from)}`
+    : absence.from === absence.to ? shortDate(absence.from) : `${shortDate(absence.from)} – ${shortDate(absence.to)}`;
+  return `${name} ${period}` + (absence.code ? ` (${absence.code})` : "");
+}
+
+function describeAbsence(absence) {
+  const name = absenceName(absence);
   return absence.to == null
     ? `${name} с ${formatDate(absence.from)}`
     : `${name}: ${formatDate(absence.from)} – ${formatDate(absence.to)}`;
@@ -1913,6 +1952,11 @@ function shortDate(date) {
 // yyyy-MM-dd -> dd.MM.yyyy
 function formatDate(date) {
   return `${date.substring(8, 10)}.${date.substring(5, 7)}.${date.substring(0, 4)}`;
+}
+
+// yyyy-MM-ddTHH:mm:ss -> dd.MM.yyyy HH:mm
+function formatDateTime(dateTime) {
+  return `${formatDate(dateTime.substring(0, 10))} ${dateTime.substring(11, 16)}`;
 }
 
 function formatHours(hours) {
