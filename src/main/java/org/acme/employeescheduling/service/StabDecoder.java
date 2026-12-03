@@ -280,6 +280,11 @@ public final class StabDecoder {
         if (number.endsWith(".")) {
             number = number.substring(0, number.length() - 1);
         }
-        return Double.parseDouble(number);
+        try {
+            return Double.parseDouble(number);
+        } catch (NumberFormatException e) {
+            // Not expected (only ASCII digits, a sign and one dot), but like val(): no number = 0
+            return 0;
+        }
     }
 }
