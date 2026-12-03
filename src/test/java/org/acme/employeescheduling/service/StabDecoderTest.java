@@ -165,5 +165,12 @@ class StabDecoderTest {
         assertThat(StabDecoder.val("7.")).isEqualTo(7.0);
         assertThat(StabDecoder.val("")).isZero();
         assertThat(StabDecoder.val("abc")).isZero();
+        assertThat(StabDecoder.val("+5")).isEqualTo(5.0);
+        assertThat(StabDecoder.val("-.5")).isEqualTo(-0.5);
+        // Other digits than 0-9 are not a number (Double.parseDouble would throw)
+        assertThat(StabDecoder.val("٣")).isZero();
+        assertThat(StabDecoder.val("５")).isZero();
+        assertThat(StabDecoder.val("8٣")).isEqualTo(8.0);
+        assertThat(StabDecoder.decodeDay(1, "٣!٣;#47=7;$Б").hours().fact()).isZero();
     }
 }

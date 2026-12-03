@@ -64,7 +64,7 @@ public class CrewScheduleSessionService {
     public ScheduleVersion init(String sessionId, YearMonth month) {
         CrewSchedule schedule = rosterService.createVersion(month);
         ScheduleVersion version = repository.create(sessionId, schedule);
-        LOGGER.info("Session {}: new schedule version {}.", sessionId, version.id());
+        LOGGER.info("Session {}: new schedule version {}.", SessionHeader.forLog(sessionId), version.id());
         return version;
     }
 
@@ -80,7 +80,7 @@ public class CrewScheduleSessionService {
             synchronized (defaultVersion.schedule()) {
                 copy = scheduleFactory.copyOf(defaultVersion.schedule());
             }
-            LOGGER.info("Session {}: copy of the default schedule version.", sessionId);
+            LOGGER.info("Session {}: copy of the default schedule version.", SessionHeader.forLog(sessionId));
             return copy;
         });
     }

@@ -263,7 +263,8 @@ public final class StabDecoder {
         boolean dot = false;
         while (i < t.length()) {
             char c = t.charAt(i);
-            if (Character.isDigit(c)) {
+            // ASCII digits only: Character.isDigit also accepts e.g. '٣', which Double.parseDouble rejects
+            if (c >= '0' && c <= '9') {
                 digits = true;
             } else if (c == '.' && !dot) {
                 dot = true;
