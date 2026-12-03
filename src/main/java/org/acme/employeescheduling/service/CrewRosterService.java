@@ -1,6 +1,9 @@
 package org.acme.employeescheduling.service;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -11,11 +14,13 @@ import java.util.Set;
 
 import org.springframework.stereotype.Service;
 
+import org.acme.employeescheduling.domain.AbsenceLoad;
 import org.acme.employeescheduling.domain.Crew;
 import org.acme.employeescheduling.domain.CrewSchedule;
 import org.acme.employeescheduling.domain.CrewShift;
 import org.acme.employeescheduling.domain.Employee;
 import org.acme.employeescheduling.domain.Line;
+import org.acme.employeescheduling.service.TimesheetAbsenceLoader.TimesheetAbsences;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,20 +35,53 @@ public class CrewRosterService {
 
     private final CrewDataCache crewDataCache;
     private final CrewScheduleFactory scheduleFactory;
+    private final TimesheetAbsenceLoader absenceLoader;
+    private final CrewScheduleEditor editor;
+    private final Clock clock;
 
-    public CrewRosterService(CrewDataCache crewDataCache, CrewScheduleFactory scheduleFactory) {
+    public CrewRosterService(CrewDataCache crewDataCache, CrewScheduleFactory scheduleFactory,
+            TimesheetAbsenceLoader absenceLoader, CrewScheduleEditor editor, Clock clock) {
         this.crewDataCache = crewDataCache;
         this.scheduleFactory = scheduleFactory;
+        this.absenceLoader = absenceLoader;
+        this.editor = editor;
+        this.clock = clock;
     }
 
-    /** Reloads crews and lines from the DB and makes a version for {@code month} without crew shifts. */
+    /**
+     * Reloads crews and lines from the DB and makes a version for {@code month} without crew shifts, with the
+     * absences of the timesheet.
+     */
     public CrewSchedule createVersion(YearMonth month) {
         crewDataCache.refresh(month);
         CrewSchedule schedule = scheduleFactory.createEmpty(month, crewDataCache.getLines(month),
                 crewDataCache.getShifts(), crewDataCache.getAll(month));
+        replaceAbsences(schedule, readTimesheet(month));
         LOGGER.info("Empty crew schedule for {}: {} lines, {} crews.", month, schedule.getLines().size(),
                 schedule.getCrews().size());
         return schedule;
+    }
+
+    /** Reads the timesheet (slow, a DB call: not under the lock of a version). */
+    public TimesheetAbsences readTimesheet(YearMonth month) {
+        return absenceLoader.load(crewDataCache.getDepartments(), month);
+    }
+
+    /**
+     * Replaces the absences of all employees of the version, nothing else. If the timesheet could not be read or is
+     * empty, the absences the version has are kept, only the warning is set.
+     */
+    public void replaceAbsences(CrewSchedule schedule, TimesheetAbsences timesheet) {
+        LocalDateTime loadedAt = schedule.getAbsenceLoad().loadedAt();
+        if (timesheet.warning() == null) {
+            editor.replaceAbsences(schedule, timesheet.absences());
+            loadedAt = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+        }
+        int employees = (int) schedule.getEmployees().stream().filter(e -> !e.getAbsences().isEmpty()).count();
+        int absences = schedule.getEmployees().stream().mapToInt(e -> e.getAbsences().size()).sum();
+        schedule.setAbsenceLoad(new AbsenceLoad(employees, absences, loadedAt, timesheet.warning()));
+        LOGGER.info("Absences of {}: {} employees, {} absences, warning: {}.", schedule.getMonth(), employees, absences,
+                timesheet.warning());
     }
 
     /** The crew schedule of a version, grouped by line and day for the frontend. */

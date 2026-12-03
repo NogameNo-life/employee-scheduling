@@ -10,8 +10,10 @@ import org.acme.employeescheduling.domain.Employee;
 import org.acme.employeescheduling.domain.Line;
 import org.acme.employeescheduling.domain.ShiftTime;
 import org.acme.employeescheduling.domain.ShiftType;
+import org.acme.employeescheduling.entity.tabu.BdRgr;
 import org.acme.employeescheduling.service.CrewData;
 import org.acme.employeescheduling.service.CrewDataCache;
+import org.acme.employeescheduling.service.TimesheetAbsenceLoader;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -39,6 +41,43 @@ public class TestDemoApplication {
         @Primary
         CrewDataCache demoCrewDataCache() {
             return new DemoCrewDataCache();
+        }
+
+        @Bean
+        @Primary
+        TimesheetAbsenceLoader demoTimesheetAbsenceLoader() {
+            return new DemoTimesheet();
+        }
+    }
+
+    /** A made-up timesheet: sick leave, a vacation over days off, and other absences. */
+    static class DemoTimesheet extends TimesheetAbsenceLoader {
+
+        DemoTimesheet() {
+            super(null);
+        }
+
+        @Override
+        protected List<BdRgr> findRows(String department, YearMonth month) {
+            return List.of(
+                    row(50002, days(3, 6, 47, "Б") + days(20, 26, 44, "А")),
+                    row(50003, days(6, 6, 45, "О") + "/7:0!0;#0=4/8:0!0;#0=4" + days(9, 12, 45, "О")),
+                    row(50008, days(1, month.lengthOfMonth(), 17, "ож")));
+        }
+
+        private static BdRgr row(int employeeId, String stab) {
+            BdRgr row = new BdRgr();
+            row.employeeId = employeeId;
+            row.stab = stab;
+            return row;
+        }
+
+        private static String days(int from, int to, int ng, String code) {
+            StringBuilder stab = new StringBuilder();
+            for (int day = from; day <= to; day++) {
+                stab.append("/").append(day).append(":100!8;#").append(ng).append("=7;$").append(code);
+            }
+            return stab.toString();
         }
     }
 
@@ -111,6 +150,11 @@ public class TestDemoApplication {
         @Override
         public Optional<Line> getLineByKrc(String krc) {
             return lines.stream().filter(line -> line.getKrc().equals(krc.trim())).findFirst();
+        }
+
+        @Override
+        public List<String> getDepartments() {
+            return List.of("demo");
         }
 
         @Override

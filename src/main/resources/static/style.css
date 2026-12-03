@@ -492,6 +492,15 @@ body {
 
 .empty-state { padding: var(--space-xl); color: var(--c-text-subtle); text-align: center; }
 
+/* The last reading of the timesheet failed */
+.absence-banner {
+  padding: 4px var(--space-md);
+  border-bottom: 1px solid var(--vacation-border);
+  background: var(--vacation-bg);
+  color: var(--vacation-text);
+  font-size: 12px;
+}
+
 /* ---------- Scrolling the days ---------- */
 .grid-nav {
   display: flex;

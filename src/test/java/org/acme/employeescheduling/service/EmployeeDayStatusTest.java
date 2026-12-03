@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 
+import org.acme.employeescheduling.domain.Absence;
 import org.acme.employeescheduling.domain.AbsenceType;
 import org.acme.employeescheduling.domain.Crew;
 import org.acme.employeescheduling.domain.CrewSchedule;
@@ -14,7 +15,6 @@ import org.acme.employeescheduling.domain.Employee;
 import org.acme.employeescheduling.domain.Line;
 import org.acme.employeescheduling.domain.ShiftTime;
 import org.acme.employeescheduling.domain.ShiftType;
-import org.acme.employeescheduling.service.CrewScheduleEditor.AbsenceRequest;
 import org.acme.employeescheduling.service.CrewScheduleEditor.CrewShiftRequest;
 import org.acme.employeescheduling.service.EmployeeDayStatus.Code;
 import org.acme.employeescheduling.service.EmployeeDayStatus.DayStatus;
@@ -69,20 +69,23 @@ class EmployeeDayStatusTest {
     @Test
     void absencesHaveTheirCodes() {
         add(DAY1, ShiftType.DAY, "L1", 1);
-        editor.addAbsence(schedule, 300, new AbsenceRequest(AbsenceType.SICK_LEAVE, DAY1, DAY1.plusDays(1)));
-        editor.addAbsence(schedule, 300, new AbsenceRequest(AbsenceType.VACATION, DAY1.plusDays(2), DAY1.plusDays(3)));
-        editor.addAbsence(schedule, 300, new AbsenceRequest(AbsenceType.OTHER, DAY1.plusDays(4), DAY1.plusDays(4)));
-        editor.addAbsence(schedule, 300, new AbsenceRequest(AbsenceType.DISMISSAL, DAY1.plusDays(10), null));
+        TestAbsences.add(schedule, 300, AbsenceType.SICK_LEAVE, DAY1, DAY1.plusDays(1));
+        TestAbsences.add(schedule, 300, AbsenceType.VACATION, DAY1.plusDays(2), DAY1.plusDays(3));
+        TestAbsences.add(schedule, 300, AbsenceType.OTHER, DAY1.plusDays(4), DAY1.plusDays(4));
+        TestAbsences.add(schedule, 300, AbsenceType.DISMISSAL, DAY1.plusDays(10), null);
 
         DayStatus sick = status(300, DAY1);
         assertThat(sick.code()).isEqualTo(Code.SICK_LEAVE);
-        assertThat(sick.code().getLetter()).isEqualTo("Б");
+        assertThat(sick.letter()).isEqualTo("Б");
         assertThat(sick.worked()).isEmpty();
         assertThat(sick.absence().type()).isEqualTo(AbsenceType.SICK_LEAVE);
-        assertThat(status(300, DAY1.plusDays(2)).code().getLetter()).isEqualTo("ОТ");
-        assertThat(status(300, DAY1.plusDays(4)).code().getLetter()).isEqualTo("ПР");
-        assertThat(status(300, DAY1.plusDays(20)).code().getLetter()).isEqualTo("У");
+        assertThat(status(300, DAY1.plusDays(2)).letter()).isEqualTo("ОТ");
+        assertThat(status(300, DAY1.plusDays(4)).letter()).isEqualTo("А");
+        assertThat(status(300, DAY1.plusDays(20)).letter()).isEqualTo("У");
         assertThat(status(300, DAY1.plusDays(5)).code()).isEqualTo(Code.OFF);
+        assertThat(status(100, DAY1).letter()).isEqualTo("Д");
+        // A timesheet absence without a designation
+        assertThat(Absence.of(300, "", DAY1, DAY1).letter()).isEqualTo("ПР");
     }
 
     @Test

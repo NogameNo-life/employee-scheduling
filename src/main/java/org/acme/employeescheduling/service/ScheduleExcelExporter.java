@@ -371,7 +371,7 @@ public class ScheduleExcelExporter {
                     // Only "В" is quiet (weekend tint, normal font); "О" has its own tint and is bold like the
                     // shifts, so that it differs from "В" on a black-and-white printout too
                     boolean neutral = dayStatus.code() == Code.OFF;
-                    Cell cell = text(row, EMPLOYEES_FIRST_DAY_COLUMN + i, dayStatus.code().getLetter(),
+                    Cell cell = text(row, EMPLOYEES_FIRST_DAY_COLUMN + i, dayStatus.letter(),
                             styles.get(neutral ? weekendOr(date, colors[0]) : colors[0], colors[1],
                                     !neutral, HorizontalAlignment.CENTER, false));
                     String note = note(dayStatus);
@@ -483,12 +483,12 @@ public class ScheduleExcelExporter {
                     number(row, 9, shift.getHours(), styles.hours());
                     text(row, 10, item.substitute() ? "да" : "", center);
                 } else {
-                    Code code = absenceCode(item.absence());
+                    Code code = Code.of(item.absence());
                     String[] colors = CODE_COLORS.get(code);
                     text(row, 2, item.from().equals(item.to()) ? item.from().format(DATE)
                             : item.from().format(DATE) + " – " + item.to().format(DATE), center);
                     text(row, 3, "", center);
-                    text(row, 4, code.getLetter(),
+                    text(row, 4, item.absence().letter(),
                             styles.get(colors[0], colors[1], true, HorizontalAlignment.CENTER, false));
                     text(row, 5, "", center);
                     text(row, 6, "", center);
@@ -514,15 +514,6 @@ public class ScheduleExcelExporter {
         }
         sheet.createFreezePane(2, HEADER_ROWS);
         printSetup(sheet, scope, 0, (short) 0);
-    }
-
-    private static Code absenceCode(Absence absence) {
-        return switch (absence.type()) {
-            case SICK_LEAVE -> Code.SICK_LEAVE;
-            case VACATION -> Code.VACATION;
-            case DISMISSAL -> Code.DISMISSAL;
-            default -> Code.OTHER_ABSENCE;
-        };
     }
 
     private static String absenceName(Code code) {

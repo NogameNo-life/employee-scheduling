@@ -187,6 +187,11 @@ public class CrewDataCache {
         LOGGER.info("Loaded crew data of {} for departments {}.", month, departments);
     }
 
+    /** Departments (OBJ) whose crews are loaded, of any month. */
+    public List<String> getDepartments() {
+        return crewData.get().keySet().stream().map(DepartmentMonth::department).distinct().sorted().toList();
+    }
+
     /** Data for one department and month. Data that was not loaded yet is loaded now. */
     public CrewData get(String department, YearMonth month) {
         return crewData.get().computeIfAbsent(new DepartmentMonth(department.trim(), month),

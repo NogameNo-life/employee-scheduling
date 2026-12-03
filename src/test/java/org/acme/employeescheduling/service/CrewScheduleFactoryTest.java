@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 
+import org.acme.employeescheduling.domain.AbsenceLoad;
 import org.acme.employeescheduling.domain.Crew;
 import org.acme.employeescheduling.domain.CrewSchedule;
 import org.acme.employeescheduling.domain.Employee;
@@ -67,7 +68,11 @@ class CrewScheduleFactoryTest {
         source.getCrewShifts().get(0).setPinned(true);
         source.getCrewShifts().get(0).getAbsentEmployees().add(source.getEmployees().get(0));
 
+        source.setAbsenceLoad(new AbsenceLoad(1, 2, null, "Табель недоступен"));
+
         CrewSchedule copy = factory.copyOf(source);
+
+        assertThat(copy.getAbsenceLoad()).isEqualTo(source.getAbsenceLoad());
 
         assertThat(copy.getShifts()).isEqualTo(SHIFTS);
         assertThat(copy.getCrewShifts()).hasSize(1);

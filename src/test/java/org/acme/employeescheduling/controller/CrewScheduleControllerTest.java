@@ -2,6 +2,7 @@ package org.acme.employeescheduling.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -28,7 +29,9 @@ import org.acme.employeescheduling.domain.Employee;
 import org.acme.employeescheduling.domain.Line;
 import org.acme.employeescheduling.domain.ShiftType;
 import org.acme.employeescheduling.domain.ShiftTime;
+import org.acme.employeescheduling.entity.tabu.BdRgr;
 import org.acme.employeescheduling.repository.CrewScheduleRepository;
+import org.acme.employeescheduling.repository.tabu.TimesheetRepository;
 import org.acme.employeescheduling.service.CrewData;
 import org.acme.employeescheduling.service.CrewDataCache;
 import org.acme.employeescheduling.service.CrewRosterService;
@@ -38,6 +41,7 @@ import org.acme.employeescheduling.service.CrewScheduleSessionService;
 import org.acme.employeescheduling.service.CrewRotationGenerator;
 import org.acme.employeescheduling.service.ScheduleExcelExporter;
 import org.acme.employeescheduling.service.ScheduleValidator;
+import org.acme.employeescheduling.service.TimesheetAbsenceLoader;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,11 +54,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** The REST API of the editor with the real services; only the DB (CrewDataCache) is mocked. */
+/** The REST API of the editor with the real services; only the DBs (CrewDataCache, TimesheetRepository) are mocked. */
 @WebMvcTest(CrewScheduleController.class)
 @Import({ CrewScheduleSessionService.class, CrewScheduleRepository.class, CrewRosterService.class,
         CrewScheduleFactory.class, CrewScheduleEditor.class, CrewRotationGenerator.class, ScheduleValidator.class,
-        ScheduleExcelExporter.class,
+        ScheduleExcelExporter.class, TimesheetAbsenceLoader.class,
         ClockConfig.class })
 class CrewScheduleControllerTest {
 
@@ -70,6 +74,8 @@ class CrewScheduleControllerTest {
     private CrewScheduleFactory factory;
     @MockitoBean
     private CrewDataCache crewDataCache;
+    @MockitoBean
+    private TimesheetRepository timesheetRepository;
 
     private static final List<Line> LINES = List.of(new Line("L1", null, "Line 1"),
             new Line(KC, "170610060000", "Линия 1"));
@@ -415,23 +421,114 @@ class CrewScheduleControllerTest {
                 .andExpect(jsonPath("$[1].employees[0].crew.id").value(2));
     }
 
-    @Test
-    void absencesAndCrewChanges() throws Exception {
-        mvc.perform(json(post("/crew-schedules/crew-shifts"), shift("DAY", 1))).andExpect(status().isOk());
+    /** Anna (100) and Boris (200) in the timesheet of November 2026. */
+    private void timesheet(BdRgr... rows) {
+        when(crewDataCache.getDepartments()).thenReturn(List.of("0805"));
+        when(timesheetRepository.findByDepartmentAndMonth("0805", 2026, 11)).thenReturn(List.of(rows));
+    }
 
-        // Vacation: Anna does not work the shift of her crew
-        mvc.perform(json(post("/crew-schedules/employees/100/absences"),
-                "{\"type\": \"VACATION\", \"from\": \"2026-11-02\", \"to\": \"2026-11-04\"}"))
+    private static BdRgr row(int employeeId, String stab) {
+        BdRgr row = new BdRgr();
+        row.employeeId = employeeId;
+        row.stab = stab;
+        return row;
+    }
+
+    @Test
+    void reloadReplacesOnlyTheAbsences() throws Exception {
+        mvc.perform(json(post("/crew-schedules/crew-shifts"), shift("DAY", 1))).andExpect(status().isOk());
+        mvc.perform(put("/crew-schedules/crew-shifts/" + SHIFT_ID + "/pinned").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"pinned\": true}")).andExpect(status().isOk());
+        // Anna is replaced by Boris, Boris moves to crew 3 on the 10th
+        mvc.perform(json(post("/crew-schedules/crew-shifts/" + SHIFT_ID + "/replacements"),
+                "{\"employeeId\": 100, \"substituteId\": 200}")).andExpect(status().isOk());
+        mvc.perform(json(put("/crew-schedules/employees/200/crew"), "{\"crewId\": 3, \"from\": \"2026-11-10\"}"))
+                .andExpect(status().isOk());
+
+        timesheet(row(100, "/2:100!8;#47=7;$Б/3:100!8;#47=7;$Б"), row(200, "/20:100!0;#45=7;$О"),
+                row(999, "/5:100!8;#44=7;$А")); // not in the version
+        mvc.perform(post("/crew-schedules/absences/reload"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.lines[0].days[0].dayShift.employeeIds", hasSize(0)))
-                .andExpect(jsonPath("$.lines[0].days[0].dayShift.unavailableEmployeeIds[0]").value(100));
+                .andExpect(jsonPath("$.absences.employees").value(2))
+                .andExpect(jsonPath("$.absences.absences").value(2))
+                .andExpect(jsonPath("$.absences.loadedAt").isNotEmpty())
+                .andExpect(jsonPath("$.absences.warning").isEmpty())
+                .andExpect(jsonPath("$.lines[0].days[0].dayShift.pinned").value(true))
+                .andExpect(jsonPath("$.lines[0].days[0].dayShift.employeeIds[0]").value(200))
+                .andExpect(jsonPath("$.lines[0].days[0].dayShift.absentEmployeeIds[0]").value(100))
+                .andExpect(jsonPath("$.lines[0].days[0].dayShift.extraEmployeeIds[0]").value(200));
         mvc.perform(get("/crew-schedules"))
+                .andExpect(jsonPath("$.employees[0].absences", hasSize(1)))
+                .andExpect(jsonPath("$.employees[0].absences[0].id").value("100-2026-11-02-Б"))
+                .andExpect(jsonPath("$.employees[0].absences[0].type").value("SICK_LEAVE"))
+                .andExpect(jsonPath("$.employees[0].absences[0].code").value("Б"))
+                .andExpect(jsonPath("$.employees[0].absences[0].to").value("2026-11-03"))
+                .andExpect(jsonPath("$.employees[0].absences[0].letter").doesNotExist())
+                .andExpect(jsonPath("$.employees[1].crewChanges[0].from").value("2026-11-10"))
+                .andExpect(jsonPath("$.employees[1].absences[0].type").value("VACATION"))
+                .andExpect(jsonPath("$.absenceLoad").doesNotExist());
+
+        // The next timesheet replaces them: Anna is not absent any more, Boris (the substitute) is
+        timesheet(row(200, "/3:100!8;#44=7;$А"));
+        mvc.perform(post("/crew-schedules/absences/reload"))
+                .andExpect(jsonPath("$.absences.employees").value(1))
+                .andExpect(jsonPath("$.lines[0].days[0].dayShift.employeeIds", hasSize(0)))
+                .andExpect(jsonPath("$.lines[0].days[0].dayShift.extraEmployeeIds[0]").value(200))
+                .andExpect(jsonPath("$.lines[0].days[0].dayShift.unavailableEmployeeIds", hasItem(200)));
+        mvc.perform(get("/crew-schedules"))
+                .andExpect(jsonPath("$.employees[0].absences", hasSize(0)))
+                .andExpect(jsonPath("$.employees[1].crewChanges", hasSize(1)));
+    }
+
+    @Test
+    void reloadKeepsTheAbsencesWhenTheTimesheetCannotBeRead() throws Exception {
+        timesheet(row(100, "/2:100!8;#47=7;$Б"));
+        mvc.perform(post("/crew-schedules/absences/reload")).andExpect(status().isOk());
+
+        when(timesheetRepository.findByDepartmentAndMonth("0805", 2026, 11)).thenThrow(new IllegalStateException("down"));
+        mvc.perform(post("/crew-schedules/absences/reload"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.employees[0].absences[0].type").value("VACATION"))
-                .andExpect(jsonPath("$.employees[0].absences[0].to").value("2026-11-04"));
-        mvc.perform(json(post("/crew-schedules/employees/100/absences"),
-                "{\"type\": \"SICK_LEAVE\", \"from\": \"2026-11-04\", \"to\": \"2026-11-05\"}"))
-                .andExpect(status().isConflict());
+                .andExpect(jsonPath("$.absences.warning").value("Табель недоступен"))
+                .andExpect(jsonPath("$.absences.employees").value(1))
+                .andExpect(jsonPath("$.absences.loadedAt").isNotEmpty());
+        // Also after the page is opened again
+        mvc.perform(get("/crew-schedules/rotation"))
+                .andExpect(jsonPath("$.absences.warning").value("Табель недоступен"));
+        mvc.perform(get("/crew-schedules")).andExpect(jsonPath("$.employees[0].absences", hasSize(1)));
+    }
+
+    @Test
+    void newMonthHasTheAbsencesOfTheTimesheet() throws Exception {
+        when(crewDataCache.getLines(any())).thenReturn(LINES);
+        when(crewDataCache.getShifts()).thenReturn(SHIFTS);
+        when(crewDataCache.getAll(any())).thenReturn(data);
+        timesheet(row(100, "/2:100!8;#47=7;$Б"));
+
+        mvc.perform(post("/crew-schedules/init?month=2026-11"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.absences.employees").value(1));
+        mvc.perform(get("/crew-schedules")).andExpect(jsonPath("$.employees[0].absences[0].code").value("Б"));
+        // Another month: no rows
+        mvc.perform(post("/crew-schedules/init?month=2026-12"))
+                .andExpect(jsonPath("$.absences.employees").value(0))
+                .andExpect(jsonPath("$.absences.loadedAt").isEmpty())
+                .andExpect(jsonPath("$.absences.warning").value("В табеле нет строк за 12.2026"));
+    }
+
+    @Test
+    void absencesCannotBeEntered() throws Exception {
+        int added = mvc.perform(json(post("/crew-schedules/employees/100/absences"),
+                "{\"type\": \"VACATION\", \"from\": \"2026-11-02\", \"to\": \"2026-11-04\"}"))
+                .andReturn().getResponse().getStatus();
+        int removed = mvc.perform(delete("/crew-schedules/employees/100/absences/1")).andReturn().getResponse()
+                .getStatus();
+
+        assertThat(List.of(added, removed)).allSatisfy(status -> assertThat(status).isIn(404, 405));
+    }
+
+    @Test
+    void crewChanges() throws Exception {
+        mvc.perform(json(post("/crew-schedules/crew-shifts"), shift("DAY", 1))).andExpect(status().isOk());
 
         // Boris moves to crew 1 from the 3rd
         mvc.perform(json(put("/crew-schedules/employees/200/crew"), "{\"crewId\": 1, \"from\": \"2026-11-03\"}"))
@@ -440,10 +537,10 @@ class CrewScheduleControllerTest {
                 .andExpect(jsonPath("$[1].employees[0].crewChanges[0].from").value("2026-11-03"))
                 .andExpect(jsonPath("$[1].employees[0].crewChanges[0].crew.id").value(1));
         mvc.perform(get("/crew-schedules/rotation"))
-                .andExpect(jsonPath("$.lines[0].days[0].dayShift.employeeIds[0]").value(200));
+                .andExpect(jsonPath("$.lines[0].days[0].dayShift.employeeIds", hasSize(2)));
         mvc.perform(delete("/crew-schedules/employees/200/crew-changes/2026-11-03")).andExpect(status().isOk());
         mvc.perform(get("/crew-schedules/rotation"))
-                .andExpect(jsonPath("$.lines[0].days[0].dayShift.employeeIds", hasSize(0)));
+                .andExpect(jsonPath("$.lines[0].days[0].dayShift.employeeIds", hasSize(1)));
     }
 
     @Test

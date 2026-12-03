@@ -10,6 +10,7 @@ import org.acme.employeescheduling.domain.CrewSchedule;
 import org.acme.employeescheduling.exception.ScheduleException;
 import org.acme.employeescheduling.repository.CrewScheduleRepository;
 import org.acme.employeescheduling.repository.CrewScheduleRepository.ScheduleVersion;
+import org.acme.employeescheduling.service.TimesheetAbsenceLoader.TimesheetAbsences;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -63,7 +64,7 @@ public class CrewScheduleSessionService {
     public ScheduleVersion init(String sessionId, YearMonth month) {
         CrewSchedule schedule = rosterService.createVersion(month);
         ScheduleVersion version = repository.create(sessionId, schedule);
-        LOGGER.info("Session {}: new schedule version {}.", sessionId, version.id());
+        LOGGER.info("Session {}: new schedule version {}.", SessionHeader.forLog(sessionId), version.id());
         return version;
     }
 
@@ -79,9 +80,22 @@ public class CrewScheduleSessionService {
             synchronized (defaultVersion.schedule()) {
                 copy = scheduleFactory.copyOf(defaultVersion.schedule());
             }
-            LOGGER.info("Session {}: copy of the default schedule version.", sessionId);
+            LOGGER.info("Session {}: copy of the default schedule version.", SessionHeader.forLog(sessionId));
             return copy;
         });
+    }
+
+    /**
+     * Reads the timesheet of the version's month again and replaces the absences; crew shifts and all other changes
+     * stay. The DB is read before the version is locked.
+     */
+    public ScheduleVersion reloadAbsences(String sessionId) {
+        ScheduleVersion version = requireVersion(sessionId);
+        TimesheetAbsences timesheet = rosterService.readTimesheet(version.schedule().getMonth());
+        synchronized (version.schedule()) {
+            rosterService.replaceAbsences(version.schedule(), timesheet);
+        }
+        return version;
     }
 
     /**

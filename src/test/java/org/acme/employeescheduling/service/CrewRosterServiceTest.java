@@ -36,7 +36,7 @@ class CrewRosterServiceTest {
                 new Employee(20, "Sidorov", crew2));
         CrewSchedule schedule = new CrewSchedule(YearMonth.of(2026, 11), LINES, List.of(), List.of(crew2, crew1), employees,
                 crewShifts);
-        CrewRosterService service = new CrewRosterService(null, null);
+        CrewRosterService service = new CrewRosterService(null, null, null, null, null);
 
         List<CrewDetails> details = service.toCrewDetails(schedule);
 

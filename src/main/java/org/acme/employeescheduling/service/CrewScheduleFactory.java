@@ -31,7 +31,10 @@ public class CrewScheduleFactory {
     /** A separate version with the same content as {@code source}; changing one does not change the other. */
     public CrewSchedule copyOf(CrewSchedule source) {
         CrewData data = new CrewData(source.getCrews(), source.getEmployees());
-        return copy(source.getMonth(), source.getLines(), source.getShifts(), data, source.getCrewShifts());
+        CrewSchedule copy = copy(source.getMonth(), source.getLines(), source.getShifts(), data,
+                source.getCrewShifts());
+        copy.setAbsenceLoad(source.getAbsenceLoad());
+        return copy;
     }
 
     private CrewSchedule copy(YearMonth month, List<Line> lines, List<ShiftTime> shifts, CrewData data,

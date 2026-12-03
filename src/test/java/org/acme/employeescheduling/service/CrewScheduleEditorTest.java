@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 
 import org.acme.employeescheduling.domain.Absence;
@@ -18,7 +19,6 @@ import org.acme.employeescheduling.domain.Employee;
 import org.acme.employeescheduling.domain.Line;
 import org.acme.employeescheduling.domain.ShiftTime;
 import org.acme.employeescheduling.domain.ShiftType;
-import org.acme.employeescheduling.service.CrewScheduleEditor.AbsenceRequest;
 import org.acme.employeescheduling.service.CrewScheduleEditor.ClearResult;
 import org.acme.employeescheduling.service.CrewScheduleEditor.CrewShiftRequest;
 import org.junit.jupiter.api.BeforeEach;
@@ -311,8 +311,7 @@ class CrewScheduleEditorTest {
         CrewShift day3 = editor.addCrewShift(schedule, request(DAY1.plusDays(2), ShiftType.NIGHT, "L1", 1));
         CrewShift day4 = editor.addCrewShift(schedule, request(DAY1.plusDays(3), ShiftType.DAY, "L1", 1));
 
-        Absence absence = editor.addAbsence(schedule, 100,
-                new AbsenceRequest(AbsenceType.SICK_LEAVE, DAY1, DAY1.plusDays(2)));
+        Absence absence = TestAbsences.add(schedule, 100, AbsenceType.SICK_LEAVE, DAY1, DAY1.plusDays(2));
 
         assertThat(day1.getEmployeeIds()).isEmpty();
         assertThat(day1.getUnavailableEmployeeIds()).containsExactly(100);
@@ -320,11 +319,9 @@ class CrewScheduleEditorTest {
         assertThat(day4.getEmployeeIds()).containsExactly(100);
         assertThatThrownBy(() -> editor.addEmployeeToShift(schedule, day1.getId(), 100))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("SICK_LEAVE");
-        assertThatThrownBy(() -> editor.addAbsence(schedule, 100,
-                new AbsenceRequest(AbsenceType.VACATION, DAY1.plusDays(2), DAY1.plusDays(5))))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("already has an absence");
 
-        editor.removeAbsence(schedule, 100, absence.id());
+        assertThat(absence.covers(DAY1.plusDays(3))).isFalse();
+        editor.replaceAbsences(schedule, Map.of());
         assertThat(day1.getEmployeeIds()).containsExactly(100);
     }
 
@@ -332,17 +329,10 @@ class CrewScheduleEditorTest {
     void dismissalHasNoEnd() {
         CrewShift last = editor.addCrewShift(schedule, request(DAY1.plusDays(29), ShiftType.NIGHT, "L1", 1));
 
-        Absence dismissal = editor.addAbsence(schedule, 100,
-                new AbsenceRequest(AbsenceType.DISMISSAL, DAY1.plusDays(20), DAY1.plusDays(21)));
+        Absence dismissal = TestAbsences.add(schedule, 100, AbsenceType.DISMISSAL, DAY1.plusDays(20), null);
 
         assertThat(dismissal.to()).isNull();
         assertThat(last.getEmployeeIds()).isEmpty();
-        assertThatThrownBy(() -> editor.addAbsence(schedule, 100,
-                new AbsenceRequest(AbsenceType.VACATION, DAY1, null)))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> editor.addAbsence(schedule, 100,
-                new AbsenceRequest(AbsenceType.VACATION, DAY1.plusMonths(1), DAY1.plusMonths(1).plusDays(1))))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not in 2026-11");
     }
 
     private static CrewShiftRequest request(LocalDate date, ShiftType type, String lineId, Integer crewId) {

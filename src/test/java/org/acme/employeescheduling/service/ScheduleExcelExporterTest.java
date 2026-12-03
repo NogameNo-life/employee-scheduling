@@ -24,7 +24,6 @@ import org.acme.employeescheduling.domain.Line;
 import org.acme.employeescheduling.domain.ShiftTime;
 import org.acme.employeescheduling.domain.ShiftType;
 import org.acme.employeescheduling.service.CrewRotationGenerator.GenerateRequest;
-import org.acme.employeescheduling.service.CrewScheduleEditor.AbsenceRequest;
 import org.acme.employeescheduling.service.ScheduleExcelExporter.ExportRequest;
 import org.acme.employeescheduling.service.ScheduleValidator.ScheduleWarning;
 import org.apache.poi.ss.usermodel.Cell;
@@ -200,8 +199,8 @@ class ScheduleExcelExporterTest {
         CrewShift second = schedule.getCrewShifts().stream()
                 .filter(s -> s.getId().equals(NOVEMBER.atDay(2) + "-DAY-L1")).findFirst().orElseThrow();
         int sickId = second.getEmployees().get(0).getId();
-        editor.addAbsence(schedule, sickId, new AbsenceRequest(AbsenceType.SICK_LEAVE, NOVEMBER.atDay(2),
-                NOVEMBER.atDay(2)));
+        TestAbsences.add(schedule, sickId, AbsenceType.SICK_LEAVE, NOVEMBER.atDay(2),
+                NOVEMBER.atDay(2));
 
         try (XSSFWorkbook workbook = export(schedule, null, List.of())) {
             Sheet lines = workbook.getSheet("По линиям");
@@ -231,8 +230,8 @@ class ScheduleExcelExporterTest {
         CrewShift second = schedule.getCrewShifts().stream()
                 .filter(s -> s.getId().equals(NOVEMBER.atDay(2) + "-DAY-L1")).findFirst().orElseThrow();
         second.getCrew().setStaffCount(null);
-        editor.addAbsence(schedule, second.getEmployees().get(0).getId(), new AbsenceRequest(AbsenceType.SICK_LEAVE,
-                NOVEMBER.atDay(2), NOVEMBER.atDay(2)));
+        TestAbsences.add(schedule, second.getEmployees().get(0).getId(), AbsenceType.SICK_LEAVE,
+                NOVEMBER.atDay(2), NOVEMBER.atDay(2));
 
         try (XSSFWorkbook workbook = export(schedule, null, List.of())) {
             Cell cell = workbook.getSheet("По линиям").getRow(FIRST_ROW).getCell(DAY_COLUMN + 1);
@@ -246,8 +245,10 @@ class ScheduleExcelExporterTest {
     void employeesSheetHasDayCodesSubstitutesAndTotals() throws IOException {
         CrewSchedule schedule = schedule(NOVEMBER);
         // Crew 12 works NIGHT on the 1st: О on the 2nd. Employee 121 is sick on the 5th to the 6th.
-        editor.addAbsence(schedule, 121, new AbsenceRequest(AbsenceType.SICK_LEAVE, NOVEMBER.atDay(5),
-                NOVEMBER.atDay(6)));
+        TestAbsences.add(schedule, 121, AbsenceType.SICK_LEAVE, NOVEMBER.atDay(5),
+                NOVEMBER.atDay(6));
+        TestAbsences.add(schedule, 121, AbsenceType.VACATION, NOVEMBER.atDay(10), NOVEMBER.atDay(10));
+        TestAbsences.add(schedule, 121, AbsenceType.OTHER, NOVEMBER.atDay(11), NOVEMBER.atDay(11));
         // Employee 141 (crew 14, day off on the 1st) replaces 111 on the DAY shift of the 1st on L1
         editor.replaceEmployee(schedule, DAY1 + "-DAY-L1", 111, 141);
 
@@ -265,6 +266,9 @@ class ScheduleExcelExporterTest {
             assertThat(sleep.getFont().getXSSFColor().getARGBHex()).isEqualTo("FF075985");
             assertThat(sleep.getFont().getBold()).isTrue();
             assertThat(row121.getCell(EMPLOYEE_DAY_COLUMN + 4).getStringCellValue()).isEqualTo("Б");
+            // The codes of the UI: ОТ for a vacation, the timesheet code for another absence
+            assertThat(row121.getCell(EMPLOYEE_DAY_COLUMN + 9).getStringCellValue()).isEqualTo("ОТ");
+            assertThat(row121.getCell(EMPLOYEE_DAY_COLUMN + 10).getStringCellValue()).isEqualTo("А");
 
             Row row141 = employeeRow(employees, 141);
             Cell substitute = row141.getCell(EMPLOYEE_DAY_COLUMN);
@@ -406,8 +410,8 @@ class ScheduleExcelExporterTest {
     @Test
     void chosenEmployeesWithTheirShiftsSheet() throws IOException {
         CrewSchedule schedule = schedule(NOVEMBER);
-        editor.addAbsence(schedule, 121, new AbsenceRequest(AbsenceType.SICK_LEAVE, NOVEMBER.atDay(5),
-                NOVEMBER.atDay(6)));
+        TestAbsences.add(schedule, 121, AbsenceType.SICK_LEAVE, NOVEMBER.atDay(5),
+                NOVEMBER.atDay(6));
         editor.replaceEmployee(schedule, DAY1 + "-DAY-L1", 111, 141);
 
         try (XSSFWorkbook workbook = export(schedule, new ExportRequest(null, null, null, List.of(141, 121, 121)))) {
@@ -465,9 +469,9 @@ class ScheduleExcelExporterTest {
     @Test
     void absenceRowIsCutToThePeriod() throws IOException {
         CrewSchedule schedule = schedule(NOVEMBER);
-        editor.addAbsence(schedule, 121, new AbsenceRequest(AbsenceType.VACATION, NOVEMBER.atDay(3),
-                NOVEMBER.atDay(20)));
-        editor.addAbsence(schedule, 122, new AbsenceRequest(AbsenceType.DISMISSAL, NOVEMBER.atDay(25), null));
+        TestAbsences.add(schedule, 121, AbsenceType.VACATION, NOVEMBER.atDay(3),
+                NOVEMBER.atDay(20));
+        TestAbsences.add(schedule, 122, AbsenceType.DISMISSAL, NOVEMBER.atDay(25), null);
 
         try (XSSFWorkbook workbook = export(schedule, new ExportRequest(null, NOVEMBER.atDay(10),
                 NOVEMBER.atDay(15), List.of(121, 122)))) {

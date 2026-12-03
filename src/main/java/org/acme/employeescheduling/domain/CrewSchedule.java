@@ -34,6 +34,10 @@ public class CrewSchedule {
 
     private List<CrewShift> crewShifts;
 
+    /** How the absences of the employees were loaded; sent in the RotationResponse. */
+    @JsonIgnore
+    private AbsenceLoad absenceLoad = new AbsenceLoad(0, 0, null, null);
+
     public CrewSchedule(YearMonth month, List<Line> lines, List<ShiftTime> shifts, List<Crew> crews,
             List<Employee> employees, List<CrewShift> crewShifts) {
         this.month = month;
