@@ -313,6 +313,7 @@ function renderAll() {
   renderHeader();
   renderLegend();
   renderAbsenceBanner();
+  $("#gridNav").prop("hidden", view !== "lines"); // before fitGridHeight: the bar changes the top of the grid
   fitGridHeight();
   renderGrid();
   renderStats();

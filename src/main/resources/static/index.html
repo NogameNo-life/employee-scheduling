@@ -77,7 +77,8 @@
       <!-- The last reading of the timesheet failed -->
       <div class="absence-banner" id="absenceBanner" role="status" hidden></div>
       <!-- Scrolling the days: a week back / forward, today as the first visible day -->
-      <div class="grid-nav" role="toolbar" aria-label="Листать дни">
+      <!-- Only in "По линиям": in "По сотрудникам" the narrow day columns usually all fit -->
+      <div class="grid-nav" id="gridNav" role="toolbar" aria-label="Листать дни">
         <button type="button" class="btn btn-sm btn-outline-dark" id="weekBackButton" title="На 7 дней назад">
           <span class="fas fa-chevron-left me-1"></span>Неделя
         </button>
